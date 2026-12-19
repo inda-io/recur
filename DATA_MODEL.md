@@ -11,18 +11,28 @@ A mobile number (from inda.id), a name, and optionally a profile picture. Nothin
 
 | Table               | PartitionKey        | Holds                                           |
 |---------------------|---------------------|-------------------------------------------------|
-| `RecurTasks`        | board id            | Everything live on one board                    |
+| `RecurSettings`     | board id            | The board, its members and its task rules       |
+| `RecurTasks`        | board id            | Due dates (written by the build, ticked off by people) |
 | `RecurTasksArchive` | `{board id}|{year}` | Due dates from past years                       |
 | `RecurUsers`        | 10-digit phone      | The person's profile and the boards they're on  |
+
+Settings are few small rows that people edit; due dates are many rows written by the job, read by
+date range and archived each year. Keeping them apart keeps each table to one kind of work, and lets the
+monthly job list boards without reading past due dates.
+
+### RecurSettings rows
+
+| RowKey                         | Entity        | Written by                          |
+|--------------------------------|---------------|-------------------------------------|
+| `board`                        | Board         | Name, CreatedBy, CreatedAt          |
+| `def|{taskId}`                 | Task rule     | Task form                           |
+| `mem|{phone}`                  | Member        | People drawer: Name (as invited), Role, AddedBy, AddedAt |
 
 ### RecurTasks rows
 
 | RowKey                         | Entity        | Written by                          |
 |--------------------------------|---------------|-------------------------------------|
-| `board`                        | Board         | Name, CreatedBy, CreatedAt          |
-| `def|{taskId}`                 | Task          | Task form                           |
 | `occ|{yyyy-MM-dd}|{taskId}`    | Due date      | Build job, and on every task save   |
-| `mem|{phone}`                  | Member        | People drawer: Name (as invited), Role, AddedBy, AddedAt |
 
 Due-date keys start with an ISO date, so a date range is a row-key range:
 
@@ -91,5 +101,7 @@ and to people who share a board with them.
   (it then shows as overdue). Deleting a task removes its open dates only.
 - **Monthly job** (`Recur.Jobs build`, 1st of each month): rolls every recurring task forward.
 - **Yearly job** (`Recur.Jobs archive`, January): moves past years' due dates to `RecurTasksArchive`.
+- **`Recur.Jobs migrate`** (one-off): moves board, member and task-rule rows out of `RecurTasks`, from
+  before the split, into `RecurSettings`. `--keep` copies without deleting; safe to run again.
 
 "Today" is in `Recur:TimeZone` (default `Asia/Kolkata`).

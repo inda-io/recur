@@ -6,17 +6,20 @@ namespace Recur.Core;
 /// <summary>
 /// Azure Table Storage access. See DATA_MODEL.md.
 /// <list type="bullet">
-/// <item>RecurTasks: PartitionKey = board id; RowKey = "board", "def|{taskId}", "occ|{yyyy-MM-dd}|{taskId}", "mem|{phone}".</item>
+/// <item>RecurSettings: PartitionKey = board id; RowKey = "board", "def|{taskId}" (task rules), "mem|{phone}".</item>
+/// <item>RecurTasks: PartitionKey = board id; RowKey = "occ|{yyyy-MM-dd}|{taskId}" (due dates only).</item>
 /// <item>RecurTasksArchive: PartitionKey = "{board id}|{year}"; RowKey as in RecurTasks.</item>
 /// <item>RecurUsers: PartitionKey = phone; RowKey = "profile" or "board|{board id}" (the boards this phone can open, with its role).</item>
 /// </list>
 /// </summary>
 public sealed class RecurStore(TableServiceClient service)
 {
+    public const string SettingsTable = "RecurSettings";
     public const string TasksTable = "RecurTasks";
     public const string ArchiveTable = "RecurTasksArchive";
     public const string UsersTable = "RecurUsers";
 
+    private readonly TableClient _settings = service.GetTableClient(SettingsTable);
     private readonly TableClient _tasks = service.GetTableClient(TasksTable);
     private readonly TableClient _archive = service.GetTableClient(ArchiveTable);
     private readonly TableClient _users = service.GetTableClient(UsersTable);
@@ -35,6 +38,7 @@ public sealed class RecurStore(TableServiceClient service)
 
     public async Task EnsureTablesAsync(CancellationToken ct = default)
     {
+        await _settings.CreateIfNotExistsAsync(ct);
         await _tasks.CreateIfNotExistsAsync(ct);
         await _archive.CreateIfNotExistsAsync(ct);
         await _users.CreateIfNotExistsAsync(ct);
@@ -96,32 +100,31 @@ public sealed class RecurStore(TableServiceClient service)
     public async Task<Board> CreateBoardAsync(string name, string phone, DateTimeOffset now, CancellationToken ct = default)
     {
         var id = Guid.NewGuid().ToString("N")[..12];
-        await _tasks.AddEntityAsync(new TableEntity(id, BoardRow) { ["Name"] = name, ["CreatedBy"] = phone, ["CreatedAt"] = now }, ct);
+        await _settings.AddEntityAsync(new TableEntity(id, BoardRow) { ["Name"] = name, ["CreatedBy"] = phone, ["CreatedAt"] = now }, ct);
         await AddMemberAsync(id, name, phone, "", Roles.Owner, phone, now, ct);
         return new Board(id, name, Roles.Owner);
     }
 
     public async Task<string?> GetBoardNameAsync(string boardId, CancellationToken ct = default)
     {
-        var e = await _tasks.GetEntityIfExistsAsync<TableEntity>(boardId, BoardRow, cancellationToken: ct);
+        var e = await _settings.GetEntityIfExistsAsync<TableEntity>(boardId, BoardRow, cancellationToken: ct);
         return e.HasValue ? e.Value!.GetString("Name") : null;
     }
 
     /// <summary>Renames the board and the copy of its name every member's board list holds.</summary>
     public async Task RenameBoardAsync(string boardId, string name, CancellationToken ct = default)
     {
-        await _tasks.UpsertEntityAsync(new TableEntity(boardId, BoardRow) { ["Name"] = name }, TableUpdateMode.Merge, ct);
-        await foreach (var m in QueryPrefix(_tasks, boardId, MemPrefix, ct))
+        await _settings.UpsertEntityAsync(new TableEntity(boardId, BoardRow) { ["Name"] = name }, TableUpdateMode.Merge, ct);
+        await foreach (var m in QueryPrefix(_settings, boardId, MemPrefix, ct))
             await _users.UpsertEntityAsync(new TableEntity(m.RowKey[MemPrefix.Length..], UserBoardPrefix + boardId) { ["BoardName"] = name }, TableUpdateMode.Merge, ct);
     }
 
     /// <summary>Deletes the board, its tasks and due dates (archived ones too), and every member's link to it.</summary>
     public async Task DeleteBoardAsync(string boardId, CancellationToken ct = default)
     {
-        var live = new List<TableEntity>();
-        await foreach (var e in _tasks.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {boardId}"), select: ["PartitionKey", "RowKey"], cancellationToken: ct))
-            live.Add(e);
-        foreach (var m in live.Where(e => e.RowKey.StartsWith(MemPrefix)))
+        var settings = await KeysAsync(_settings, boardId, ct);
+        var live = await KeysAsync(_tasks, boardId, ct);
+        foreach (var m in settings.Where(e => e.RowKey.StartsWith(MemPrefix)))
             await _users.DeleteEntityAsync(m.RowKey[MemPrefix.Length..], UserBoardPrefix + boardId, ETag.All, ct);
 
         var archived = new List<TableEntity>();
@@ -131,12 +134,21 @@ public sealed class RecurStore(TableServiceClient service)
             archived.Add(e);
         await SubmitAsync(_archive, archived.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
         await SubmitAsync(_tasks, live.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
+        await SubmitAsync(_settings, settings.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
+    }
+
+    private static async Task<List<TableEntity>> KeysAsync(TableClient table, string boardId, CancellationToken ct)
+    {
+        var rows = new List<TableEntity>();
+        await foreach (var e in table.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {boardId}"), select: ["PartitionKey", "RowKey"], cancellationToken: ct))
+            rows.Add(e);
+        return rows;
     }
 
     public async Task<List<string>> ListBoardIdsAsync(CancellationToken ct = default)
     {
         var ids = new List<string>();
-        await foreach (var e in _tasks.QueryAsync<TableEntity>($"RowKey eq '{BoardRow}'", select: ["PartitionKey"], cancellationToken: ct))
+        await foreach (var e in _settings.QueryAsync<TableEntity>($"RowKey eq '{BoardRow}'", select: ["PartitionKey"], cancellationToken: ct))
             ids.Add(e.PartitionKey);
         return ids;
     }
@@ -147,7 +159,7 @@ public sealed class RecurStore(TableServiceClient service)
     public async Task<List<Member>> GetMembersAsync(string boardId, CancellationToken ct = default)
     {
         var rows = new List<TableEntity>();
-        await foreach (var e in QueryPrefix(_tasks, boardId, MemPrefix, ct)) rows.Add(e);
+        await foreach (var e in QueryPrefix(_settings, boardId, MemPrefix, ct)) rows.Add(e);
         var members = await Task.WhenAll(rows.Select(async e =>
         {
             var phone = e.RowKey[MemPrefix.Length..];
@@ -162,21 +174,21 @@ public sealed class RecurStore(TableServiceClient service)
     /// <summary>Writes the member row in the board's partition and the board link in the person's RecurUsers partition.</summary>
     public async Task AddMemberAsync(string boardId, string boardName, string phone, string name, string role, string addedBy, DateTimeOffset now, CancellationToken ct = default)
     {
-        await _tasks.UpsertEntityAsync(new TableEntity(boardId, MemPrefix + phone)
+        await _settings.UpsertEntityAsync(new TableEntity(boardId, MemPrefix + phone)
         { ["Name"] = name, ["Role"] = role, ["AddedBy"] = addedBy, ["AddedAt"] = now }, TableUpdateMode.Replace, ct);
         await _users.UpsertEntityAsync(new TableEntity(phone, UserBoardPrefix + boardId) { ["BoardName"] = boardName, ["Role"] = role }, TableUpdateMode.Replace, ct);
     }
 
     public async Task SetRoleAsync(string boardId, string phone, string role, CancellationToken ct = default)
     {
-        await _tasks.UpdateEntityAsync(new TableEntity(boardId, MemPrefix + phone) { ["Role"] = role }, ETag.All, TableUpdateMode.Merge, ct);
+        await _settings.UpdateEntityAsync(new TableEntity(boardId, MemPrefix + phone) { ["Role"] = role }, ETag.All, TableUpdateMode.Merge, ct);
         await _users.UpdateEntityAsync(new TableEntity(phone, UserBoardPrefix + boardId) { ["Role"] = role }, ETag.All, TableUpdateMode.Merge, ct);
     }
 
     public async Task RemoveMemberAsync(string boardId, string phone, CancellationToken ct = default)
     {
         await _users.DeleteEntityAsync(phone, UserBoardPrefix + boardId, ETag.All, ct);
-        await _tasks.DeleteEntityAsync(boardId, MemPrefix + phone, ETag.All, ct);
+        await _settings.DeleteEntityAsync(boardId, MemPrefix + phone, ETag.All, ct);
     }
 
     // ------------------------------------------------------------------ tasks
@@ -184,18 +196,18 @@ public sealed class RecurStore(TableServiceClient service)
     public async Task<List<TaskDef>> GetTasksAsync(string boardId, CancellationToken ct = default)
     {
         var list = new List<TaskDef>();
-        await foreach (var e in QueryPrefix(_tasks, boardId, DefPrefix, ct)) list.Add(ToDef(e));
+        await foreach (var e in QueryPrefix(_settings, boardId, DefPrefix, ct)) list.Add(ToDef(e));
         return list.OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public async Task<TaskDef?> GetTaskAsync(string boardId, string id, CancellationToken ct = default)
     {
-        var e = await _tasks.GetEntityIfExistsAsync<TableEntity>(boardId, DefPrefix + id, cancellationToken: ct);
+        var e = await _settings.GetEntityIfExistsAsync<TableEntity>(boardId, DefPrefix + id, cancellationToken: ct);
         return e.HasValue ? ToDef(e.Value!) : null;
     }
 
     public Task SaveTaskAsync(string boardId, TaskDef t, CancellationToken ct = default) =>
-        _tasks.UpsertEntityAsync(new TableEntity(boardId, DefPrefix + t.Id)
+        _settings.UpsertEntityAsync(new TableEntity(boardId, DefPrefix + t.Id)
         {
             ["Title"] = t.Title,
             ["Category"] = t.Category,
@@ -211,7 +223,7 @@ public sealed class RecurStore(TableServiceClient service)
         }, TableUpdateMode.Replace, ct);
 
     public Task DeleteTaskAsync(string boardId, string id, CancellationToken ct = default) =>
-        _tasks.DeleteEntityAsync(boardId, DefPrefix + id, ETag.All, ct);
+        _settings.DeleteEntityAsync(boardId, DefPrefix + id, ETag.All, ct);
 
     private static TaskDef ToDef(TableEntity e) => new()
     {
@@ -323,6 +335,24 @@ public sealed class RecurStore(TableServiceClient service)
         DoneAt = e.GetDateTimeOffset("DoneAt"),
         DoneBy = e.GetString("DoneBy"),
     };
+
+    // ------------------------------------------------------------------ migration
+
+    /// <summary>
+    /// One-off move of board, member and task-rule rows from RecurTasks (the old single-table layout) to
+    /// RecurSettings. Copies with replace, so it can run again; deletes the old rows unless <paramref name="keepOld"/>.
+    /// </summary>
+    public async Task<int> MigrateSettingsAsync(bool keepOld, CancellationToken ct = default)
+    {
+        await EnsureTablesAsync(ct);
+        var filter = $"RowKey eq '{BoardRow}' or (RowKey ge '{DefPrefix}' and RowKey lt '{PrefixEnd(DefPrefix)}') or (RowKey ge '{MemPrefix}' and RowKey lt '{PrefixEnd(MemPrefix)}')";
+        var rows = new List<TableEntity>();
+        await foreach (var e in _tasks.QueryAsync<TableEntity>(filter, cancellationToken: ct)) rows.Add(e);
+        await SubmitAsync(_settings, rows.Select(r => new TableTransactionAction(TableTransactionActionType.UpsertReplace, new TableEntity(r))), ct);
+        if (!keepOld)
+            await SubmitAsync(_tasks, rows.Select(r => new TableTransactionAction(TableTransactionActionType.Delete, r, ETag.All)), ct);
+        return rows.Count;
+    }
 
     // ------------------------------------------------------------------ helpers
 
