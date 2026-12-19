@@ -59,7 +59,7 @@ Renaming a board updates every member's `BoardName` copy.
 | Property    | Type   | Notes                                                 |
 |-------------|--------|-------------------------------------------------------|
 | Title       | string |                                                       |
-| Category    | string | compliance, renewal, payment, maintenance             |
+| Category    | string | compliance, renewal, payment, maintenance, personal   |
 | Frequency   | string | once, weekly, monthly, annual                         |
 | Interval    | int    | every N weeks / months / years (1 = every)            |
 | Weekday     | int    | weekly only, 0 = Sunday                               |

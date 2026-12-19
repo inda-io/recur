@@ -29,3 +29,13 @@ public class ReminderTests
         Assert.Equal("2 tasks overdue", Reminders.Compose([Item("A", -2), Item("B", -5)], Today).Title);
     }
 }
+
+public class CategoryTests
+{
+    [Fact]
+    public void Personal_yearly_task_is_valid()
+    {
+        var t = new TaskDef { Title = "Asha's birthday", Category = Categories.Personal, Frequency = Frequencies.Annual, Day = 14, Month = 2, StartDate = new DateOnly(2027, 1, 1) };
+        Assert.Empty(Recurrence.Validate(t));
+    }
+}

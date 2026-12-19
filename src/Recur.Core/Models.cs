@@ -62,7 +62,9 @@ public static class Categories
     public const string Renewal = "renewal";
     public const string Payment = "payment";
     public const string Maintenance = "maintenance";
-    public static readonly IReadOnlySet<string> All = new HashSet<string> { Compliance, Renewal, Payment, Maintenance };
+    /// <summary>Birthdays, anniversaries and other household or personal reminders.</summary>
+    public const string Personal = "personal";
+    public static readonly IReadOnlySet<string> All = new HashSet<string> { Compliance, Renewal, Payment, Maintenance, Personal };
 }
 
 public static class Frequencies

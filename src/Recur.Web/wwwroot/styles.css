@@ -19,6 +19,7 @@
   --c-renewal: #CDEBDB;    --c-renewal-ink: #22654A;
   --c-payment: #F9DCC4;    --c-payment-ink: #87491A;
   --c-maintenance: #E3D8F6; --c-maintenance-ink: #563F8E;
+  --c-personal: #F6D5E8; --c-personal-ink: #8A2F62;    /* birthdays, anniversaries */
   --c-overdue: #F8CACA;    --c-overdue-ink: #962D2D;
 
   --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
@@ -428,7 +429,7 @@ body[data-view=app] #app { display: block; }
 body.loading main { opacity: .55; transition: opacity .15s .1s; pointer-events: none; }
 
 /* profile drawer: "On this device" */
-.prefs { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.prefs { padding: 18px 20px 24px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
 .prefs h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .pref { display: flex; align-items: center; gap: 16px; padding: 10px 0; }
 .pref > span { flex: 1; display: grid; gap: 2px; min-width: 0; }

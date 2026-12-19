@@ -13,6 +13,7 @@ concurrency:
 env:
   # The Azure web app to deploy to (Linux, .NET 10).
   AZURE_WEBAPP_NAME: recur-inda
+  AZURE_RESOURCE_GROUP: flo-beta
 
 jobs:
   build:
@@ -43,7 +44,7 @@ jobs:
       contents: read
     environment:
       name: production
-      url: ${{ steps.deploy.outputs.webapp-url }}
+      url: https://recur.inda.id
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -56,9 +57,10 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # Zip deploy (not OneDeploy) so App Service keeps the package and runs from it
+      # (WEBSITE_RUN_FROM_PACKAGE=1): each deploy switches over in one step instead of
+      # overwriting files under the running app.
       - name: Deploy to Azure
-        id: deploy
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.AZURE_WEBAPP_NAME }}
-          package: publish
+        run: |
+          (cd publish && zip -qr ../web.zip .)
+          az webapp deployment source config-zip -g "$AZURE_RESOURCE_GROUP" -n "$AZURE_WEBAPP_NAME" --src web.zip -o none

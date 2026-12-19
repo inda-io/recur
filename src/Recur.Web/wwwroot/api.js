@@ -5,6 +5,7 @@ const Api = (() => {
     { id: 'renewal', name: 'Renewal & AMC' },
     { id: 'payment', name: 'Payment' },
     { id: 'maintenance', name: 'Maintenance' },
+    { id: 'personal', name: 'Personal' },
   ];
   const ROLES = [
     { id: 'owner', name: 'Owner', help: 'Manages people and the board, and edits tasks' },

@@ -752,11 +752,17 @@
   // ---------------------------------------------------------------- installable app and notifications
   const Pwa = (() => {
     let installPrompt = null;
-    addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+    addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      installPrompt = e;
+      // Chrome can offer this after the drawer is already open: show the Install button then.
+      if ($('#drawer').open && $('#drawer').dataset.view === 'profile') renderProfile();
+    });
     addEventListener('appinstalled', () => { installPrompt = null; toast('Recur is installed'); });
     const reg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('/sw.js').catch(() => null) : Promise.resolve(null);
     const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const android = /android/i.test(navigator.userAgent);
     const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     /** A random id this browser keeps, so the server can tell your devices apart. */
     const device = () => {
@@ -791,7 +797,7 @@
       installPrompt = null;
       return outcome === 'accepted';
     }
-    return { standalone, ios, pushable, isOn, turnOn, turnOff, install, canInstall: () => !!installPrompt };
+    return { standalone, ios, android, pushable, isOn, turnOn, turnOff, install, canInstall: () => !!installPrompt };
   })();
 
   /** The "On this device" block of the profile drawer: notifications switch and install. */
@@ -811,11 +817,13 @@
         <input type="checkbox" role="switch" id="push-toggle"${off ? ' disabled' : ''}></label>`;
     }
     let install = '';
-    if (!Pwa.standalone() && (Pwa.canInstall() || Pwa.ios)) {
+    if (!Pwa.standalone() && (Pwa.canInstall() || Pwa.ios || Pwa.android)) {
       install = Pwa.canInstall()
         ? `<div class="pref"><span><strong>Install Recur</strong><small>Open it from your home screen or dock, like an app.</small></span>
             <button class="btn" type="button" id="install">Install</button></div>`
-        : `<div class="pref"><span><strong>Add to Home Screen</strong><small>In Safari, tap Share, then Add to Home Screen.</small></span></div>`;
+        : Pwa.ios
+          ? `<div class="pref"><span><strong>Add to Home Screen</strong><small>In Safari, tap Share, then Add to Home Screen.</small></span></div>`
+          : `<div class="pref"><span><strong>Install Recur</strong><small>In Chrome's menu (⋮), tap Install app or Add to Home screen.</small></span></div>`;
     }
     return push || install ? `<section class="prefs" aria-labelledby="prefs-h"><h3 id="prefs-h">On this device</h3>${push}${install}</section>` : '';
   }
