@@ -79,3 +79,24 @@ to start without `Inda:ClientId`.
 |-----------|----------------------|-------------------------------------------------------------|
 | `build`   | 1st of every month   | Schedules recurring tasks to the end of the month 18 months out |
 | `archive` | Early January        | Moves past years' due dates to `RecurTasksArchive`          |
+
+## Deploy
+
+`.github/workflows/deploy.yml` tests, publishes and deploys `src/Recur.Web` to the Azure web app
+`recur-inda` (Linux, .NET 10, https://recur.inda.id) on every push to `main`. `.github/workflows/jobs.yml` runs `build` on
+the 1st of every month, and `archive` before it in January.
+
+Secrets for the `production` environment (Settings → Environments → production):
+
+| Secret                          | Value                                                     |
+|---------------------------------|-----------------------------------------------------------|
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Managed identity `recur-deploy`, trusted for this repo's `production` environment (OIDC) |
+| `RECUR_STORE`                   | The storage connection string, for the scheduled jobs     |
+
+App settings on the web app:
+
+| Setting                                 | Value                                    |
+|-----------------------------------------|------------------------------------------|
+| `RecurStore`                            | Storage connection string                |
+| `Inda__ClientId`, `Inda__ClientSecret`  | The inda.id OIDC app                     |
+| `ASPNETCORE_FORWARDEDHEADERS_ENABLED`   | `true` (sign-in callbacks use https behind App Service) |

@@ -1,0 +1,39 @@
+name: Schedule jobs
+
+# Rolls recurring tasks forward to the 18-month horizon (monthly) and
+# moves past years' due dates to the archive table (January).
+on:
+  schedule:
+    - cron: '30 0 1 * *'   # 06:00 IST on the 1st of every month
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Job to run
+        type: choice
+        options: [build, archive]
+        default: build
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RecurStore: ${{ secrets.RECUR_STORE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run job
+        run: |
+          cmd="${{ inputs.command }}"
+          if [ -z "$cmd" ]; then
+            cmd=build
+            # On the January run, archive last year before building.
+            if [ "$(TZ=Asia/Kolkata date +%m)" = "01" ]; then
+              dotnet run --project src/Recur.Jobs -c Release -- archive
+            fi
+          fi
+          dotnet run --project src/Recur.Jobs -c Release -- "$cmd"
