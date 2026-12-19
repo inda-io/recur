@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recur – due dates</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=4">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <span class="brand-name">Recur</span>
+      <label class="tenant">
+        <span class="sr-only">Organisation</span>
+        <select id="tenant"></select>
+      </label>
+    </div>
+    <button class="btn btn-primary" id="open-tasks" type="button">Recurring tasks</button>
+  </header>
+
+  <main class="layout">
+    <section class="planner" aria-labelledby="range-label">
+      <div class="planner-head">
+        <h1 id="range-label" class="range"></h1>
+        <div class="nav">
+          <button class="btn btn-icon" id="prev" type="button" aria-label="Show one month earlier">‹</button>
+          <button class="btn" id="today-btn" type="button">This month</button>
+          <button class="btn btn-icon" id="next" type="button" aria-label="Show one month later">›</button>
+        </div>
+      </div>
+      <div class="grid-scroll">
+        <div class="grid" id="grid" role="group" aria-labelledby="range-label"></div>
+      </div>
+      <ul class="legend" id="legend"></ul>
+    </section>
+
+    <aside class="upcoming" aria-labelledby="up-title">
+      <div class="up-head">
+        <h2 id="up-title">Coming up</h2>
+        <label class="up-range">
+          <span>Next</span>
+          <select id="up-days">
+            <option value="7">7 days</option>
+            <option value="15">15 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="60">60 days</option>
+            <option value="90">90 days</option>
+            <option value="180">180 days</option>
+          </select>
+        </label>
+      </div>
+      <div id="up-list" class="up-list"></div>
+    </aside>
+  </main>
+
+  <dialog id="day" class="day-dialog" aria-labelledby="day-title">
+    <div class="day-head">
+      <h2 id="day-title"></h2>
+      <button class="btn btn-icon" type="button" data-close aria-label="Close">×</button>
+    </div>
+    <div id="day-body"></div>
+    <div class="day-foot">
+      <button class="btn" type="button" id="day-add">Add a task due this day</button>
+    </div>
+  </dialog>
+
+  <dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <button class="btn btn-icon" type="button" id="drawer-back" aria-label="Back to all tasks" hidden>‹</button>
+      <h2 id="drawer-title">Recurring tasks</h2>
+      <button class="btn btn-icon" type="button" data-close aria-label="Close">×</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="recur.js?v=4"></script>
+  <script src="api.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+</body>
+</html>

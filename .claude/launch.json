@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "recur-web", "runtimeExecutable": "dotnet", "runtimeArgs": ["run", "--project", "src/Recur.Web", "--launch-profile", "http", "--", "--RecurStore=UseDevelopmentStorage=true", "--Storage:TableEndpoint=", "--Storage:BlobEndpoint="], "port": 5062 },
+    { "name": "recur-ux", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "5174", "--directory", "ux"], "port": 5174 }
+  ]
+}

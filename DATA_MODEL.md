@@ -1,0 +1,95 @@
+# Recur – data model (Azure Storage)
+
+Code: `src/Recur.Core/RecurStore.cs` (Azure.Data.Tables) and `PhotoStore.cs` (Azure.Storage.Blobs).
+One storage account, connection string in the `RecurStore` setting.
+
+## What Recur knows about people
+
+A mobile number (from inda.id), a name, and optionally a profile picture. Nothing else.
+
+## Tables
+
+| Table               | PartitionKey        | Holds                                           |
+|---------------------|---------------------|-------------------------------------------------|
+| `RecurTasks`        | board id            | Everything live on one board                    |
+| `RecurTasksArchive` | `{board id}|{year}` | Due dates from past years                       |
+| `RecurUsers`        | 10-digit phone      | The person's profile and the boards they're on  |
+
+### RecurTasks rows
+
+| RowKey                         | Entity        | Written by                          |
+|--------------------------------|---------------|-------------------------------------|
+| `board`                        | Board         | Name, CreatedBy, CreatedAt          |
+| `def|{taskId}`                 | Task          | Task form                           |
+| `occ|{yyyy-MM-dd}|{taskId}`    | Due date      | Build job, and on every task save   |
+| `mem|{phone}`                  | Member        | People drawer: Name (as invited), Role, AddedBy, AddedAt |
+
+Due-date keys start with an ISO date, so a date range is a row-key range:
+
+```
+PartitionKey eq 'd56b9e3eb0d6' and RowKey ge 'occ|2026-12-01' and RowKey lt 'occ|2027-12-01'
+```
+
+### RecurUsers rows
+
+| RowKey               | Holds                                                         |
+|----------------------|---------------------------------------------------------------|
+| `profile`            | Name; PhotoVersion (ticks) when a picture exists              |
+| `board|{board id}`   | BoardName, Role – the person's board list, and the access check behind every `/api/boards/{id}` call |
+
+Inviting a phone writes `mem|{phone}` in the board and `board|{id}` under the phone; both carry the role.
+Renaming a board updates every member's `BoardName` copy.
+
+### Task (`def|…`)
+
+| Property    | Type   | Notes                                                 |
+|-------------|--------|-------------------------------------------------------|
+| Title       | string |                                                       |
+| Category    | string | compliance, renewal, payment, maintenance             |
+| Frequency   | string | once, weekly, monthly, annual                         |
+| Interval    | int    | every N weeks / months / years (1 = every)            |
+| Weekday     | int    | weekly only, 0 = Sunday                               |
+| Day         | int    | monthly: 1–31, 0 = last day; annual: day of month     |
+| Month       | int    | annual only, 1–12                                     |
+| StartDate   | string | yyyy-MM-dd; anchors the interval; the due date of a one-time task |
+| EndDate     | string | optional; not used by one-time tasks                  |
+| Assignee    | string | phone of a board member, optional                     |
+| Notes       | string | optional                                              |
+
+### Due date (`occ|…`)
+
+| Property  | Type     | Notes                                                    |
+|-----------|----------|----------------------------------------------------------|
+| TaskId, DueDate | string |                                                  |
+| Title, Category, Assignee | string | copied from the task so a range is one query |
+| Status    | string   | `done`; missing means open                               |
+| DoneAt, DoneBy | datetime, string | who ticked it off                           |
+
+The build writes with **merge**: it refreshes copied fields but never touches Status.
+
+## Roles
+
+| Role   | Can                                                                    |
+|--------|------------------------------------------------------------------------|
+| owner  | everything: rename/delete the board, invite, change roles, remove people, edit tasks |
+| editor | add, edit, delete and tick off tasks                                   |
+| viewer | see the board; tick off tasks assigned to them                         |
+
+Anyone can leave a board. A board always keeps at least one owner. Non-members get 404, not 403.
+
+## Profile pictures (Blob Storage)
+
+Container `profilepic` (private), blob `{phone}.jpg`: a 256px square JPEG, cropped and resized in the
+browser before upload. The app serves it at `/profilepic/{phone}.jpg?v={PhotoVersion}` only to the person
+and to people who share a board with them.
+
+## Scheduling
+
+- **Horizon:** the end of the month 18 months after the current month (December 2026 → 30 June 2028).
+- **On save:** a task's due dates from today to the horizon are rebuilt; open dates the rule no longer
+  produces are deleted, done dates kept. A one-time task is written once, even if its date is past
+  (it then shows as overdue). Deleting a task removes its open dates only.
+- **Monthly job** (`Recur.Jobs build`, 1st of each month): rolls every recurring task forward.
+- **Yearly job** (`Recur.Jobs archive`, January): moves past years' due dates to `RecurTasksArchive`.
+
+"Today" is in `Recur:TimeZone` (default `Asia/Kolkata`).

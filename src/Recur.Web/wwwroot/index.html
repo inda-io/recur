@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F4F6FB">
+  <title>Recur – task boards</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-view="loading">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-people" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.8 3 2.6 3 5.2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+  </svg>
+
+  <!-- signed out -->
+  <section id="gate" class="gate" aria-labelledby="gate-title">
+    <div class="gate-card">
+      <span class="brand-name">Recur</span>
+      <h1 id="gate-title">Renewals, filings and bills your team won't miss</h1>
+      <p>Shared task boards on a year planner. Sign in with your mobile number.</p>
+      <a class="btn btn-primary btn-lg" id="sign-in" href="/inda/login">Sign in with inda</a>
+    </div>
+    <div class="gate-art" id="gate-art" aria-hidden="true"></div>
+  </section>
+
+  <!-- signed in: first board, or a new one -->
+  <section id="setup" class="gate" aria-labelledby="setup-title">
+    <form class="gate-card" id="board-form" novalidate>
+      <span class="brand-name">Recur</span>
+      <h1 id="setup-title">Start a board</h1>
+      <p id="setup-text"></p>
+      <label class="field"><span>Board name</span>
+        <input name="name" placeholder="e.g. Office compliance, Home bills" required maxlength="80" autocomplete="off">
+      </label>
+      <p class="err" id="board-err" hidden></p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Create board</button>
+        <button class="btn" type="button" id="setup-cancel" hidden>Cancel</button>
+        <span class="spacer"></span>
+        <a class="link" href="/inda/logout">Sign out</a>
+      </div>
+    </form>
+  </section>
+
+  <!-- the app -->
+  <div id="app">
+    <header class="bar">
+      <div class="brand">
+        <span class="brand-name">Recur</span>
+        <label class="board-pick">
+          <span class="sr-only">Board</span>
+          <select id="board"></select>
+        </label>
+        <span class="role-chip" id="role-chip"></span>
+      </div>
+      <div class="bar-actions">
+        <button class="btn btn-quiet" id="open-board" type="button" aria-label="People on this board"><svg class="i"><use href="#i-people"/></svg><span class="lbl">People</span></button>
+        <button class="btn btn-quiet" id="open-tasks" type="button" aria-label="All tasks"><svg class="i"><use href="#i-list"/></svg><span class="lbl">Tasks</span></button>
+        <button class="avatar-btn" id="open-profile" type="button" aria-label="Your profile"></button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- desktop / laptop: the whole year -->
+      <section class="planner" id="year-view" aria-labelledby="range-label">
+        <div class="planner-head">
+          <h1 id="range-label" class="range"></h1>
+          <div class="nav">
+            <button class="btn btn-icon" id="prev" type="button" aria-label="Show one month earlier">‹</button>
+            <button class="btn" id="today-btn" type="button">This month</button>
+            <button class="btn btn-icon" id="next" type="button" aria-label="Show one month later">›</button>
+          </div>
+        </div>
+        <div class="grid-scroll">
+          <div class="grid" id="grid" role="group" aria-labelledby="range-label"></div>
+        </div>
+        <ul class="legend" id="legend"></ul>
+      </section>
+
+      <!-- phone: one month, swipe between months -->
+      <section class="month" id="month-view" aria-labelledby="month-label">
+        <div class="month-head">
+          <button class="btn btn-icon btn-quiet" id="m-prev" type="button" aria-label="Previous month">‹</button>
+          <button class="month-title" id="m-today" type="button"><h1 id="month-label"></h1></button>
+          <button class="btn btn-icon btn-quiet" id="m-next" type="button" aria-label="Next month">›</button>
+        </div>
+        <div class="month-week" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+        <div class="month-swipe" id="month-swipe">
+          <div class="month-grid" id="month-grid" role="group" aria-labelledby="month-label"></div>
+        </div>
+      </section>
+
+      <aside class="upcoming" aria-labelledby="up-title">
+        <div class="up-head">
+          <h2 id="up-title">Coming up</h2>
+          <label class="up-range">
+            <span class="sr-only">How far ahead</span>
+            <select id="up-days">
+              <option value="7">Next 7 days</option>
+              <option value="15">Next 15 days</option>
+              <option value="30" selected>Next 30 days</option>
+              <option value="60">Next 60 days</option>
+              <option value="90">Next 90 days</option>
+              <option value="180">Next 180 days</option>
+            </select>
+          </label>
+        </div>
+        <div class="up-filter seg seg-sm" role="radiogroup" aria-label="Whose tasks">
+          <label><input type="radio" name="whose" value="all" checked><span>Everyone</span></label>
+          <label><input type="radio" name="whose" value="mine"><span>Assigned to me</span></label>
+        </div>
+        <div id="up-list" class="up-list"></div>
+      </aside>
+    </main>
+
+    <button class="fab" id="fab" type="button" aria-label="New task"><svg class="i"><use href="#i-plus"/></svg></button>
+  </div>
+
+  <dialog id="day" class="day-dialog sheet" aria-labelledby="day-title">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="day-head">
+      <h2 id="day-title"></h2>
+      <button class="btn btn-icon btn-quiet" type="button" data-close aria-label="Close">×</button>
+    </div>
+    <div id="day-body"></div>
+    <div class="day-foot">
+      <button class="btn" type="button" id="day-add">Add a task on this day</button>
+    </div>
+  </dialog>
+
+  <dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <button class="btn btn-icon btn-quiet" type="button" id="drawer-back" aria-label="Back to all tasks" hidden>‹</button>
+      <h2 id="drawer-title"></h2>
+      <button class="btn btn-icon btn-quiet" type="button" data-close aria-label="Close">×</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="photo-file" accept="image/*" hidden>
+
+  <script src="recur.js"></script>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Recur.Core/Recur.Core.csproj" />
+    <Project Path="src/Recur.Jobs/Recur.Jobs.csproj" />
+    <Project Path="src/Recur.Web/Recur.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Recur.Tests/Recur.Tests.csproj" />
+  </Folder>
+</Solution>
