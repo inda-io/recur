@@ -112,6 +112,9 @@ input[aria-invalid=true] { border-color: var(--c-overdue-ink); }
 }
 .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand-name { font: 700 26px/1 var(--display); letter-spacing: .01em; color: var(--ink); }
+.gate-card .brand-name { display: inline-flex; align-items: center; gap: 10px; }
+.brand-mark { display: block; width: 30px; height: 30px; flex: none; border-radius: 7px; }
+.brand > .brand-mark + .brand-name { margin-left: -6px; }
 .board-pick select { font-weight: 600; background-color: var(--weekend); border-color: transparent; max-width: 260px; }
 .role-chip { font-size: 12px; color: var(--ink-2); background: var(--weekend); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
 .bar-actions { display: flex; align-items: center; gap: 4px; }
@@ -343,6 +346,7 @@ body[data-view=app] #app { display: block; }
 #setup { grid-template-columns: minmax(0, 520px); justify-content: center; }
 .gate-card { display: grid; gap: 16px; max-width: 30rem; }
 .gate-card .brand-name { font-size: 30px; }
+.gate-card .brand-mark { width: 34px; height: 34px; }
 .gate-card h1 { font: 600 clamp(34px, 4.4vw, 52px)/1.02 var(--display); max-width: 15ch; }
 #setup .gate-card h1 { max-width: none; font-size: 38px; }
 .gate-card p { margin: 0; color: var(--ink-2); max-width: 44ch; }

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Recur">
+  <rect width="64" height="64" rx="12" fill="#29336E"/>
+  <g fill="none" stroke-width="12" transform="rotate(-90 32 32)">
+    <circle cx="32" cy="32" r="18" stroke="#CFE0F7" stroke-dasharray="23.77 89.32" stroke-dashoffset="0.00"/>
+    <circle cx="32" cy="32" r="18" stroke="#CDEBDB" stroke-dasharray="23.77 89.32" stroke-dashoffset="-28.27"/>
+    <circle cx="32" cy="32" r="18" stroke="#F9DCC4" stroke-dasharray="23.77 89.32" stroke-dashoffset="-56.55"/>
+    <circle cx="32" cy="32" r="18" stroke="#E3D8F6" stroke-dasharray="15.17 97.92" stroke-dashoffset="-84.82"/>
+  </g>
+  <path d="M27.50 27.17 L11.96 10.49 L29.76 14.14 Z" fill="#E3D8F6"/>
+  <circle cx="32" cy="32" r="6.5" fill="#FFE08A"/>
+</svg>
