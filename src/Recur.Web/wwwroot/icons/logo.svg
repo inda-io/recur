@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="10 0 222 124" role="img" aria-label="Recur">
   <defs>
     <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="24" y1="0" x2="210" y2="0">
-      <stop offset="0" stop-color="#1E9BFF"/>
-      <stop offset=".5" stop-color="#22B9D6"/>
-      <stop offset="1" stop-color="#2EE38A"/>
+      <stop offset="0" stop-color="#7C8DDB"/>
+      <stop offset=".5" stop-color="#7FA9D3"/>
+      <stop offset="1" stop-color="#72B897"/>
     </linearGradient>
     <linearGradient id="d" gradientUnits="userSpaceOnUse" x1="30" y1="104" x2="96" y2="40">
-      <stop offset="0" stop-color="#3D63F5" stop-opacity=".6"/>
-      <stop offset="1" stop-color="#3D63F5" stop-opacity="0"/>
+      <stop offset="0" stop-color="#29336E" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#29336E" stop-opacity="0"/>
     </linearGradient>
     <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="124">
       <rect width="240" height="124" fill="#fff"/>

@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Recur">
   <defs>
     <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="10" y1="52" x2="54" y2="12">
-      <stop offset="0" stop-color="#1E9BFF"/>
-      <stop offset=".5" stop-color="#22B9D6"/>
-      <stop offset="1" stop-color="#2EE38A"/>
+      <stop offset="0" stop-color="#7C8DDB"/>
+      <stop offset=".5" stop-color="#7FA9D3"/>
+      <stop offset="1" stop-color="#72B897"/>
     </linearGradient>
     <mask id="m2" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
       <rect width="64" height="64" fill="#fff"/>
       <path d="M41.5 27 L50.5 16" fill="none" stroke="#000" stroke-width="13" stroke-linecap="round"/>
     </mask>
   </defs>
-  <rect width="64" height="64" rx="0" fill="#161B2E"/>
+  <rect width="64" height="64" rx="0" fill="#E9EDFC"/>
   <g mask="url(#m2)">
     <path d="M30.01 14.10 A19 19 0 1 1 17.88 20.29" fill="none" stroke="url(#g2)" stroke-width="9"/>
     <path d="M24.01 29.17 L24.91 12.48 L8.40 15.12 Z" fill="url(#g2)"/>
