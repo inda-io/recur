@@ -10,7 +10,8 @@ namespace Recur.Core;
 /// <item>RecurTaskMaster: PartitionKey = board id; RowKey = task id (the task and its repeat rule).</item>
 /// <item>RecurTasks: PartitionKey = board id; RowKey = "{yyyy-MM-dd}|{taskId}" (due dates).</item>
 /// <item>RecurTasksArchive: PartitionKey = "{board id}|{year}"; RowKey as in RecurTasks.</item>
-/// <item>RecurUsers: PartitionKey = phone; RowKey = "profile" or "board|{board id}" (the boards this phone can open, with its role).</item>
+/// <item>RecurUsers: PartitionKey = phone; RowKey = "profile", "board|{board id}" (the boards this phone can open, with its role)
+/// or "push|{installation id}" (a browser with notifications on).</item>
 /// </list>
 /// </summary>
 public sealed class RecurStore(TableServiceClient service)
@@ -31,6 +32,7 @@ public sealed class RecurStore(TableServiceClient service)
     private const string MemPrefix = "mem|";
     private const string ProfileRow = "profile";
     private const string UserBoardPrefix = "board|";
+    private const string PushPrefix = "push|";
 
     private static string OccKey(DateOnly date, string taskId) => $"{date:yyyy-MM-dd}|{taskId}";
     private static string OccFrom(DateOnly date) => $"{date:yyyy-MM-dd}";
@@ -74,6 +76,24 @@ public sealed class RecurStore(TableServiceClient service)
         e.Remove("PhotoVersion");
         if (version is { } v) e["PhotoVersion"] = v;
         await _users.UpsertEntityAsync(e, TableUpdateMode.Replace, ct);
+    }
+
+    // ------------------------------------------------------------------ push devices
+
+    public Task SavePushDeviceAsync(string phone, string installationId, DateTimeOffset now, CancellationToken ct = default) =>
+        _users.UpsertEntityAsync(new TableEntity(phone, PushPrefix + installationId) { ["AddedAt"] = now }, TableUpdateMode.Replace, ct);
+
+    public Task RemovePushDeviceAsync(string phone, string installationId, CancellationToken ct = default) =>
+        _users.DeleteEntityAsync(phone, PushPrefix + installationId, ETag.All, ct);
+
+    /// <summary>Phones with at least one browser that has notifications on.</summary>
+    public async Task<List<string>> ListPushPhonesAsync(CancellationToken ct = default)
+    {
+        var phones = new HashSet<string>();
+        await foreach (var e in _users.QueryAsync<TableEntity>(
+            TableClient.CreateQueryFilter($"RowKey ge {PushPrefix} and RowKey lt {PrefixEnd(PushPrefix)}"), select: ["PartitionKey"], cancellationToken: ct))
+            phones.Add(e.PartitionKey);
+        return phones.Order().ToList();
     }
 
     private static Profile ToProfile(TableEntity e) => new(e.PartitionKey, e.GetString("Name") ?? "", PhotoUrl(e));

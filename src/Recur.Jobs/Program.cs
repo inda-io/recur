@@ -5,10 +5,11 @@ using Recur.Core;
 // Recur.Jobs <command>
 //   build    Monthly (1st of the month): schedules every recurring task to the end of the month 18 months out.
 //   archive  Yearly (in January): moves due dates from past years into RecurTasksArchive.
+//   remind   Daily (morning): pushes each person what's due today or overdue, if they have notifications on.
 //   migrate  One-off: moves task rules to RecurTaskMaster and drops the "def|"/"occ|" key prefixes.
 //   seed     Demo data: --phone 9845012345 [--board "Office compliance"] creates a board with sample tasks and members.
 // Config, later wins: appsettings.json, user-secrets (shared with Recur.Web), environment
-// (RecurStore, Storage__TableEndpoint, Recur__TimeZone), --Key=value.
+// (RecurStore, Storage__TableEndpoint, Recur__TimeZone, Push__Connection), --Key=value.
 
 var command = args.FirstOrDefault(a => !a.StartsWith('-'))?.ToLowerInvariant();
 var config = new ConfigurationBuilder()
@@ -22,6 +23,7 @@ var config = new ConfigurationBuilder()
 var store = new RecurStore(StorageFactory.Tables(config["Storage:TableEndpoint"], config["RecurStore"]));
 var clock = RecurClock.ForZone(config["Recur:TimeZone"]);
 var scheduler = new Scheduler(store, clock);
+var push = new PushHub(new HttpClient(), config["Push:Connection"], config["Push:Hub"] ?? "recur", null);
 await store.EnsureTablesAsync();
 
 switch (command)
@@ -36,6 +38,12 @@ switch (command)
     {
         var moved = await scheduler.ArchiveAsync(Console.WriteLine);
         Console.WriteLine($"Archived {moved} due dates from before {clock.Today.Year}.");
+        return 0;
+    }
+    case "remind":
+    {
+        var sent = await new Reminders(store, push, clock).SendDailyAsync(Console.WriteLine);
+        Console.WriteLine($"Sent {sent} morning reminders for {clock.Today:d MMM yyyy}.");
         return 0;
     }
     case "migrate":
@@ -93,6 +101,6 @@ switch (command)
         return 0;
     }
     default:
-        Console.Error.WriteLine("Usage: Recur.Jobs build | archive | migrate | seed --phone <mobile> [--board <name>]");
+        Console.Error.WriteLine("Usage: Recur.Jobs build | archive | remind | migrate | seed --phone <mobile> [--board <name>]");
         return 2;
 }

@@ -23,9 +23,14 @@
   };
 
   // ---------------------------------------------------------------- helpers
+  // Building an Intl formatter is slow (the year grid needs 372 labels), so keep one per option set.
+  const formatters = new Map();
   const fmt = (d, opts) => {
+    const key = JSON.stringify(opts);
+    let f = formatters.get(key);
+    if (!f) formatters.set(key, f = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...opts }));
     const p = Recur.parse(d.slice(0, 10));
-    return new Date(Date.UTC(p.y, p.m - 1, p.d)).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
+    return f.format(new Date(Date.UTC(p.y, p.m - 1, p.d)));
   };
   const today = () => state.me?.today || Recur.today();
   const horizon = () => state.me?.horizon || Recur.addDays(today(), 540);
@@ -85,7 +90,7 @@
     return { from: Recur.iso(s.y, s.m, 1), to: Recur.iso(e.y, e.m, Recur.daysInMonth(e.y, e.m)), e };
   };
 
-  async function refresh() {
+  async function refresh({ paint = true } = {}) {
     const id = state.boardId;
     if (!id) return;
     const { from, to } = windowRange();
@@ -101,6 +106,7 @@
     state.tasks = tasks;
     state.occ = occ.map(enrich);
     state.near = near.map(enrich);
+    if (!paint) return;
     render();
     if ($('#day').open) renderDay($('#day').dataset.date);
     if ($('#drawer').open && $('#drawer').dataset.view === 'list') renderTaskList($('#task-q')?.value || '');
@@ -743,6 +749,98 @@
   }
 
   // ---------------- profile
+  // ---------------------------------------------------------------- installable app and notifications
+  const Pwa = (() => {
+    let installPrompt = null;
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+    addEventListener('appinstalled', () => { installPrompt = null; toast('Recur is installed'); });
+    const reg = 'serviceWorker' in navigator ? navigator.serviceWorker.register('/sw.js').catch(() => null) : Promise.resolve(null);
+    const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    /** A random id this browser keeps, so the server can tell your devices apart. */
+    const device = () => {
+      let id = localStorage.getItem('recur.device');
+      if (!id) localStorage.setItem('recur.device', id = crypto.randomUUID());
+      return id;
+    };
+    const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - k.length % 4) % 4)), c => c.charCodeAt(0));
+    async function subscription() { const r = await reg; return r ? r.pushManager.getSubscription() : null; }
+    async function isOn() { return Notification.permission === 'granted' && !!(await subscription()); }
+    async function turnOn(key) {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error(perm === 'denied'
+        ? "Notifications are blocked for Recur in this browser's settings."
+        : 'Notifications were not allowed.');
+      const r = await navigator.serviceWorker.ready;
+      const old = await r.pushManager.getSubscription();
+      if (old) await old.unsubscribe();
+      const sub = (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) })).toJSON();
+      await Api.pushOn({ device: device(), endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth });
+      await quiet(Api.pushTest(device()));
+    }
+    async function turnOff() {
+      const sub = await subscription();
+      await Api.pushOff(device());
+      if (sub) await sub.unsubscribe();
+    }
+    async function install() {
+      if (!installPrompt) return false;
+      installPrompt.prompt();
+      const { outcome } = await installPrompt.userChoice;
+      installPrompt = null;
+      return outcome === 'accepted';
+    }
+    return { standalone, ios, pushable, isOn, turnOn, turnOff, install, canInstall: () => !!installPrompt };
+  })();
+
+  /** The "On this device" block of the profile drawer: notifications switch and install. */
+  function deviceHTML() {
+    const me = state.me;
+    let push = '';
+    if (me.pushKey) {
+      const why = !Pwa.pushable()
+        ? (Pwa.ios && !Pwa.standalone()
+          ? 'On iPhone and iPad, add Recur to your Home Screen first, then turn this on there.'
+          : "This browser can't show notifications.")
+        : Notification.permission === 'denied'
+          ? "Blocked in this browser's settings. Allow notifications for this site, then try again."
+          : "A morning reminder of what's due, and a note when a task is assigned to you.";
+      const off = !Pwa.pushable() || Notification.permission === 'denied';
+      push = `<label class="pref"><span><strong>Notifications</strong><small id="push-note">${why}</small></span>
+        <input type="checkbox" role="switch" id="push-toggle"${off ? ' disabled' : ''}></label>`;
+    }
+    let install = '';
+    if (!Pwa.standalone() && (Pwa.canInstall() || Pwa.ios)) {
+      install = Pwa.canInstall()
+        ? `<div class="pref"><span><strong>Install Recur</strong><small>Open it from your home screen or dock, like an app.</small></span>
+            <button class="btn" type="button" id="install">Install</button></div>`
+        : `<div class="pref"><span><strong>Add to Home Screen</strong><small>In Safari, tap Share, then Add to Home Screen.</small></span></div>`;
+    }
+    return push || install ? `<section class="prefs" aria-labelledby="prefs-h"><h3 id="prefs-h">On this device</h3>${push}${install}</section>` : '';
+  }
+
+  function wireDevice() {
+    const t = $('#push-toggle');
+    if (t) {
+      if (!t.disabled) Pwa.isOn().then(on => { t.checked = on; });
+      t.onchange = async () => {
+        const want = t.checked;
+        t.disabled = true;
+        try {
+          if (want) { await Pwa.turnOn(state.me.pushKey); toast('Notifications are on'); }
+          else { await Pwa.turnOff(); toast('Notifications are off'); }
+        } catch (e) {
+          t.checked = !want;
+          toast(e.message || "Couldn't change notifications.");
+        }
+        t.disabled = Notification.permission === 'denied';
+        if (t.disabled) $('#push-note').textContent = "Blocked in this browser's settings. Allow notifications for this site, then try again.";
+      };
+    }
+    if ($('#install')) $('#install').onclick = async () => { if (await Pwa.install()) renderProfile(); };
+  }
+
   function renderProfile() {
     drawerHead('profile', 'Your profile');
     const me = state.me;
@@ -764,7 +862,9 @@
           <span class="spacer"></span>
           <a class="link" href="/inda/logout">Sign out</a>
         </div>
-      </form>`;
+      </form>
+      ${deviceHTML()}`;
+    wireDevice();
     $('#photo-pick').onclick = () => $('#photo-file').click();
     if ($('#photo-remove')) $('#photo-remove').onclick = async () => {
       try { await guard(() => Api.removePhoto()); me.photo = null; afterProfileChange('Picture removed'); } catch { }
@@ -871,14 +971,18 @@
   function paintMe() { $('#open-profile').innerHTML = avatar(state.me.phone, '', state.me); }
 
   async function selectBoard(id) {
+    const first = !state.boardId;
     state.boardId = id;
     localStorage.setItem('recur.board', id);
-    state.occ = []; state.near = []; state.tasks = []; state.members = [];
     fillBoardPicker();
     $('#fab').hidden = !canEdit();
     setView('app');
-    render();
-    await quiet(Promise.all([loadMembers(), refresh()]));
+    // Keep the previous board on screen, dimmed, until this one's data is in; then paint once.
+    if (first) render();
+    document.body.classList.add('loading');
+    try { await quiet(Promise.all([loadMembers(), refresh({ paint: false })])); }
+    finally { document.body.classList.remove('loading'); }
+    if (id !== state.boardId) return;
     render();
   }
 

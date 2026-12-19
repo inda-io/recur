@@ -1,4 +1,4 @@
-using Inda.Rp;
+﻿using Inda.Rp;
 using Recur.Core;
 using Recur.Web;
 
@@ -12,6 +12,10 @@ builder.Services.AddSingleton<RecurStore>();
 builder.Services.AddSingleton<PhotoStore>();
 builder.Services.AddSingleton(_ => RecurClock.ForZone(config["Recur:TimeZone"]));
 builder.Services.AddSingleton<Scheduler>();
+// Web push via Azure Notification Hubs; off when Push:Connection is empty.
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton(sp => new PushHub(sp.GetRequiredService<IHttpClientFactory>().CreateClient("push"),
+    config["Push:Connection"], config["Push:Hub"], config["Push:VapidPublicKey"]));
 
 // ---------------- sign-in with inda.id
 // Inda:ClientId + Inda:ClientSecret → OIDC (Inda.Rp 2.1). Keep the secret in Key Vault / app settings / user-secrets.
@@ -51,7 +55,17 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // The app shell (HTML, JS, CSS, manifest, service worker) is revalidated on every load, so a deploy
+    // reaches people straight away; a 304 keeps it cheap. Icons and fonts keep the default caching.
+    OnPrepareResponse = ctx =>
+    {
+        var ext = Path.GetExtension(ctx.File.Name);
+        if (ext is ".html" or ".js" or ".css" or ".webmanifest")
+            ctx.Context.Response.Headers.CacheControl = "no-cache";
+    },
+});
 app.UseRouting();
 if (useInda) app.UseIndaIdentity(); else app.UseAuthentication();
 app.UseAuthorization();

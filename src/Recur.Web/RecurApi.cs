@@ -8,9 +8,11 @@ namespace Recur.Web;
 /// (404 when they have none) and each endpoint checks what that role may do:
 /// owner manages the board and members; owner and editor manage tasks; anyone completes tasks assigned to them.
 /// </summary>
-public static class RecurApi
+public static partial class RecurApi
 {
-    public sealed record MeDto(string Phone, string Name, string? Photo, IReadOnlyList<Board> Boards, DateOnly Today, DateOnly Horizon);
+    public sealed record MeDto(string Phone, string Name, string? Photo, IReadOnlyList<Board> Boards, DateOnly Today, DateOnly Horizon, string? PushKey);
+    /// <summary>A browser's push subscription; <c>Device</c> is a random id the browser keeps for itself.</summary>
+    public sealed record PushDto(string Device, string Endpoint, string P256dh, string Auth);
     public sealed record NameDto(string Name);
     public sealed record DoneDto(bool Done);
     public sealed record AddMemberDto(string Phone, string Name, string Role);
@@ -36,12 +38,47 @@ public static class RecurApi
             PhoneOf(ctx.HttpContext.User) is null ? Results.Unauthorized() : await next(ctx));
 
         // ---------------- me: profile and boards
-        api.MapGet("/me", async (ClaimsPrincipal user, RecurStore store, RecurClock clock, CancellationToken ct) =>
+        api.MapGet("/me", async (ClaimsPrincipal user, RecurStore store, RecurClock clock, PushHub push, CancellationToken ct) =>
         {
             var phone = PhoneOf(user)!;
             var profile = await store.EnsureProfileAsync(phone, ClaimName(user), ct);
             var today = clock.Today;
-            return new MeDto(phone, profile.Name, profile.Photo, await store.GetBoardsForPhoneAsync(phone, ct), today, Recurrence.Horizon(today));
+            return new MeDto(phone, profile.Name, profile.Photo, await store.GetBoardsForPhoneAsync(phone, ct), today, Recurrence.Horizon(today),
+                push.Enabled ? push.VapidPublicKey : null);
+        });
+
+        // ---------------- me: notifications on this browser
+        api.MapPut("/me/push", async (PushDto dto, ClaimsPrincipal user, RecurStore store, PushHub push, RecurClock clock, CancellationToken ct) =>
+        {
+            if (!push.Enabled) return Results.Problem(statusCode: 503, title: "Notifications aren't set up on this server.");
+            if (!DeviceId().IsMatch(dto.Device ?? "")
+                || !Uri.TryCreate(dto.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != "https"
+                || string.IsNullOrEmpty(dto.P256dh) || string.IsNullOrEmpty(dto.Auth))
+                return Problem("This browser's push subscription is incomplete. Turn notifications off and on again.");
+            var phone = PhoneOf(user)!;
+            var id = Installation(phone, dto.Device!);
+            await push.SaveInstallationAsync(id, dto.Endpoint, dto.P256dh, dto.Auth, [PushHub.PhoneTag(phone)], ct);
+            await store.SavePushDeviceAsync(phone, id, clock.Now, ct);
+            return Results.NoContent();
+        });
+
+        api.MapDelete("/me/push/{device}", async (string device, ClaimsPrincipal user, RecurStore store, PushHub push, CancellationToken ct) =>
+        {
+            if (!DeviceId().IsMatch(device)) return Results.NotFound();
+            var phone = PhoneOf(user)!;
+            var id = Installation(phone, device);
+            await push.DeleteInstallationAsync(id, ct);
+            await store.RemovePushDeviceAsync(phone, id, ct);
+            return Results.NoContent();
+        });
+
+        /// Sends a notification to this browser only, so turning them on shows straight away that they work.
+        api.MapPost("/me/push/{device}/test", async (string device, ClaimsPrincipal user, PushHub push, CancellationToken ct) =>
+        {
+            if (!DeviceId().IsMatch(device)) return Results.NotFound();
+            await push.SendAsync($"$InstallationId:{{{Installation(PhoneOf(user)!, device)}}}",
+                new PushMessage("Notifications are on", "Recur will remind you each morning about what's due, and tell you when a task is assigned to you."), ct);
+            return Results.NoContent();
         });
 
         api.MapPut("/me", async (NameDto dto, ClaimsPrincipal user, RecurStore store, CancellationToken ct) =>
@@ -162,17 +199,19 @@ public static class RecurApi
             if (await Check(boardId, task, store, ct) is { } bad) return bad;
             await store.SaveTaskAsync(boardId, task, ct);
             await scheduler.BuildTaskAsync(boardId, task, ct);
+            await NotifyAssigneeAsync(http, boardId, task, null, store, ct);
             return Results.Created($"/api/boards/{boardId}/tasks/{task.Id}", task);
         });
 
         board.MapPut("/tasks/{id}", async (string boardId, string id, TaskDef dto, HttpContext http, RecurStore store, Scheduler scheduler, CancellationToken ct) =>
         {
             if (!Roles.CanEdit(RoleOf(http))) return Forbidden("You can view this board but not change its tasks.");
-            if (await store.GetTaskAsync(boardId, id, ct) is null) return Results.NotFound();
+            if (await store.GetTaskAsync(boardId, id, ct) is not { } before) return Results.NotFound();
             var task = Clean(dto) with { Id = id };
             if (await Check(boardId, task, store, ct) is { } bad) return bad;
             await store.SaveTaskAsync(boardId, task, ct);
             await scheduler.BuildTaskAsync(boardId, task, ct);
+            await NotifyAssigneeAsync(http, boardId, task, before.Assignee, store, ct);
             return Results.Ok(task);
         });
 
@@ -225,6 +264,29 @@ public static class RecurApi
         });
 
     /// <summary>Validates the task and that its assignee is on the board.</summary>
+    private static string Installation(string phone, string device) => $"{phone}-{device}";
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9-]{8,64}$")]
+    private static partial System.Text.RegularExpressions.Regex DeviceId();
+
+    /// <summary>Tells someone a task was just assigned to them (not when they assigned it themselves). Never fails the request.</summary>
+    private static async Task NotifyAssigneeAsync(HttpContext http, string boardId, TaskDef task, string? before, RecurStore store, CancellationToken ct)
+    {
+        var push = http.RequestServices.GetRequiredService<PushHub>();
+        var me = PhoneOf(http.User)!;
+        if (!push.Enabled || task.Assignee is not { } to || to == before || to == me) return;
+        try
+        {
+            var who = (await store.GetProfileAsync(me, ct))?.Name is { Length: > 0 } n ? n : "Someone";
+            var board = await store.GetBoardNameAsync(boardId, ct) ?? "a board";
+            await push.SendAsync(PushHub.PhoneTag(to), new PushMessage($"{who} assigned you a task", $"{task.Title}, on {board}.", "/", $"assign-{task.Id}"), ct);
+        }
+        catch (Exception e)
+        {
+            http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Recur.Push").LogWarning(e, "Assignment notice failed");
+        }
+    }
+
     private static async Task<IResult?> Check(string boardId, TaskDef task, RecurStore store, CancellationToken ct)
     {
         if (Recurrence.Validate(task) is { Count: > 0 } errors) return Problem(errors);

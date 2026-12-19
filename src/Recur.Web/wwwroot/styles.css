@@ -423,3 +423,27 @@ body[data-view=app] #app { display: block; }
   .gate-art { order: -1; }
   input, select, textarea { font-size: 16px; } /* no zoom-on-focus in iOS */
 }
+
+/* board switch: the old board stays visible, faded, while the new one loads */
+body.loading main { opacity: .55; transition: opacity .15s .1s; pointer-events: none; }
+
+/* profile drawer: "On this device" */
+.prefs { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.prefs h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.pref { display: flex; align-items: center; gap: 16px; padding: 10px 0; }
+.pref > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.pref strong { font-size: 15px; font-weight: 600; color: var(--ink); }
+.pref small { font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+input[role="switch"] {
+  appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 13px;
+  background: var(--line); position: relative; cursor: pointer; transition: background .15s;
+}
+input[role="switch"]::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(47, 53, 66, .25); transition: transform .15s;
+}
+input[role="switch"]:checked { background: var(--accent-ink); }
+input[role="switch"]:checked::after { transform: translateX(18px); }
+input[role="switch"]:disabled { opacity: .5; cursor: not-allowed; }
+input[role="switch"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { input[role="switch"], input[role="switch"]::after { transition: none; } }

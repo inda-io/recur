@@ -3,7 +3,8 @@
 Shared task boards for routine, recurring obligations: AMC renewals, compliance filings, bill
 payments. Anyone can start boards and invite people by mobile number to view or collaborate.
 Tasks repeat weekly, monthly or yearly, or happen once, and can be assigned to a board member.
-Desktop shows the whole year; phones show one month at a time, swiped left and right.
+Desktop shows the whole year; phones show one month at a time, swiped left and right. It installs as an
+app (PWA) and can send web push notifications: a morning reminder and assignment notices.
 
 People sign in with their mobile number through [inda.id](https://inda.id). Recur stores only
 their phone, name and an optional profile picture.
@@ -79,6 +80,7 @@ to start without `Inda:ClientId`.
 |-----------|----------------------|-------------------------------------------------------------|
 | `build`   | 1st of every month   | Schedules recurring tasks to the end of the month 18 months out |
 | `archive` | Early January        | Moves past years' due dates to `RecurTasksArchive`          |
+| `remind`  | 08:00 IST daily      | Pushes each person what is due today or overdue           |
 | `migrate` | Once, if upgrading   | Moves tasks to `RecurTaskMaster` and drops old row-key prefixes |
 
 ## Deploy
@@ -93,6 +95,7 @@ Secrets for the `production` environment (Settings → Environments → producti
 |---------------------------------|-----------------------------------------------------------|
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Managed identity `recur-deploy`, trusted for this repo's `production` environment (OIDC) |
 | `RECUR_STORE`                   | The storage connection string, for the scheduled jobs     |
+| `PUSH_CONNECTION`               | Notification Hubs listen/send connection string, for `remind` |
 
 App settings on the web app:
 
@@ -100,4 +103,5 @@ App settings on the web app:
 |-----------------------------------------|------------------------------------------|
 | `RecurStore`                            | Storage connection string                |
 | `Inda__ClientId`, `Inda__ClientSecret`  | The inda.id OIDC app                     |
+| `Push__Connection`                      | Notification Hubs (`recur-inda/recur`) listen/send connection string |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED`   | `true` (sign-in callbacks use https behind App Service) |

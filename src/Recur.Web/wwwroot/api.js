@@ -45,6 +45,9 @@ const Api = (() => {
     setName: name => call('PUT', '/api/me', { name }),
     setPhoto: blob => call('PUT', '/api/me/photo', blob, 'image/jpeg'),
     removePhoto: () => call('DELETE', '/api/me/photo'),
+    pushOn: sub => call('PUT', '/api/me/push', sub),
+    pushOff: device => call('DELETE', `/api/me/push/${encodeURIComponent(device)}`),
+    pushTest: device => call('POST', `/api/me/push/${encodeURIComponent(device)}/test`),
 
     createBoard: name => call('POST', '/api/boards', { name }),
     renameBoard: (id, name) => call('PUT', b(id), { name }),

@@ -49,6 +49,7 @@ PartitionKey eq 'd56b9e3eb0d6' and RowKey ge '2026-12-01' and RowKey lt '2027-12
 |----------------------|---------------------------------------------------------------|
 | `profile`            | Name; PhotoVersion (ticks) when a picture exists              |
 | `board|{board id}`   | BoardName, Role – the person's board list, and the access check behind every `/api/boards/{id}` call |
+| `push|{installation id}` | A browser with notifications on (AddedAt); the morning reminder goes to these phones |
 
 Inviting a phone writes `mem|{phone}` in the board and `board|{id}` under the phone; both carry the role.
 Renaming a board updates every member's `BoardName` copy.
@@ -108,3 +109,14 @@ and to people who share a board with them.
   key prefixes in `RecurTasks` and the archive. Safe to run again.
 
 "Today" is in `Recur:TimeZone` (default `Asia/Kolkata`).
+
+## Notifications (Azure Notification Hubs)
+
+Web push only. Namespace `recur-inda`, hub `recur` (Free tier), holding the VAPID key pair; the public key is
+in `Push:VapidPublicKey`, the private key only in the hub. Each browser that turns notifications on becomes a
+hub installation `{phone}-{device id}` tagged `phone:{phone}`, plus a `push|…` row in `RecurUsers`.
+
+| Sent when                          | To                                                         |
+|------------------------------------|------------------------------------------------------------|
+| A task is assigned to someone else | the assignee (`phone:{phone}`)                             |
+| 08:00 IST daily (`Recur.Jobs remind`) | each person with notifications on: what's due today or overdue (last 30 days) that is assigned to them, or unassigned on a board they can edit |
