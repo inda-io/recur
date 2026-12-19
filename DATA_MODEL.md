@@ -11,33 +11,36 @@ A mobile number (from inda.id), a name, and optionally a profile picture. Nothin
 
 | Table               | PartitionKey        | Holds                                           |
 |---------------------|---------------------|-------------------------------------------------|
-| `RecurSettings`     | board id            | The board, its members and its task rules       |
+| `RecurSettings`     | board id            | The board and its members                       |
+| `RecurTaskMaster`   | board id            | Tasks and their repeat rules                    |
 | `RecurTasks`        | board id            | Due dates (written by the build, ticked off by people) |
 | `RecurTasksArchive` | `{board id}|{year}` | Due dates from past years                       |
 | `RecurUsers`        | 10-digit phone      | The person's profile and the boards they're on  |
 
-Settings are few small rows that people edit; due dates are many rows written by the job, read by
-date range and archived each year. Keeping them apart keeps each table to one kind of work, and lets the
-monthly job list boards without reading past due dates.
+Each table holds one kind of row, so row keys need no type prefix. Due dates are many rows written by
+the job, read by date range and archived each year; boards, members and tasks are few rows that people edit.
 
 ### RecurSettings rows
 
 | RowKey                         | Entity        | Written by                          |
 |--------------------------------|---------------|-------------------------------------|
 | `board`                        | Board         | Name, CreatedBy, CreatedAt          |
-| `def|{taskId}`                 | Task rule     | Task form                           |
 | `mem|{phone}`                  | Member        | People drawer: Name (as invited), Role, AddedBy, AddedAt |
+
+### RecurTaskMaster rows
+
+RowKey = task id. One row per task, written by the task form (fields below).
 
 ### RecurTasks rows
 
 | RowKey                         | Entity        | Written by                          |
 |--------------------------------|---------------|-------------------------------------|
-| `occ|{yyyy-MM-dd}|{taskId}`    | Due date      | Build job, and on every task save   |
+| `{yyyy-MM-dd}|{taskId}`        | Due date      | Build job, and on every task save   |
 
 Due-date keys start with an ISO date, so a date range is a row-key range:
 
 ```
-PartitionKey eq 'd56b9e3eb0d6' and RowKey ge 'occ|2026-12-01' and RowKey lt 'occ|2027-12-01'
+PartitionKey eq 'd56b9e3eb0d6' and RowKey ge '2026-12-01' and RowKey lt '2027-12-01'
 ```
 
 ### RecurUsers rows
@@ -50,7 +53,7 @@ PartitionKey eq 'd56b9e3eb0d6' and RowKey ge 'occ|2026-12-01' and RowKey lt 'occ
 Inviting a phone writes `mem|{phone}` in the board and `board|{id}` under the phone; both carry the role.
 Renaming a board updates every member's `BoardName` copy.
 
-### Task (`def|…`)
+### Task (RecurTaskMaster)
 
 | Property    | Type   | Notes                                                 |
 |-------------|--------|-------------------------------------------------------|
@@ -66,7 +69,7 @@ Renaming a board updates every member's `BoardName` copy.
 | Assignee    | string | phone of a board member, optional                     |
 | Notes       | string | optional                                              |
 
-### Due date (`occ|…`)
+### Due date (RecurTasks)
 
 | Property  | Type     | Notes                                                    |
 |-----------|----------|----------------------------------------------------------|
@@ -101,7 +104,7 @@ and to people who share a board with them.
   (it then shows as overdue). Deleting a task removes its open dates only.
 - **Monthly job** (`Recur.Jobs build`, 1st of each month): rolls every recurring task forward.
 - **Yearly job** (`Recur.Jobs archive`, January): moves past years' due dates to `RecurTasksArchive`.
-- **`Recur.Jobs migrate`** (one-off): moves board, member and task-rule rows out of `RecurTasks`, from
-  before the split, into `RecurSettings`. `--keep` copies without deleting; safe to run again.
+- **`Recur.Jobs migrate`** (one-off): moves task rows to `RecurTaskMaster` and drops the old `def|`/`occ|`
+  key prefixes in `RecurTasks` and the archive. Safe to run again.
 
 "Today" is in `Recur:TimeZone` (default `Asia/Kolkata`).

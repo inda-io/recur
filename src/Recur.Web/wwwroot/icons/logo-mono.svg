@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 0 222 124" role="img" aria-label="Recur">
+  <defs>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="124">
+      <rect width="240" height="124" fill="#fff"/>
+      <path d="M188 53 L205 30" fill="none" stroke="#000" stroke-width="26" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#m)">
+    <path d="M77.96 31.98 A34 34 0 1 0 81.93 89.55 L158.07 34.45 A34 34 0 1 1 146.48 74.74" fill="none" stroke="currentColor" stroke-width="18"/>
+    <path d="M67.30 49.93 L97.37 36.82 L76.98 11.12 Z" fill="currentColor"/>
+  </g>
+  <path d="M160 63 L172 75 L205 30" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

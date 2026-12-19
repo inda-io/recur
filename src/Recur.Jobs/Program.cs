@@ -5,8 +5,7 @@ using Recur.Core;
 // Recur.Jobs <command>
 //   build    Monthly (1st of the month): schedules every recurring task to the end of the month 18 months out.
 //   archive  Yearly (in January): moves due dates from past years into RecurTasksArchive.
-//   migrate  One-off: moves board, member and task-rule rows from RecurTasks to RecurSettings.
-//            --keep leaves the old rows in place (copy only); run again without it to finish.
+//   migrate  One-off: moves task rules to RecurTaskMaster and drops the "def|"/"occ|" key prefixes.
 //   seed     Demo data: --phone 9845012345 [--board "Office compliance"] creates a board with sample tasks and members.
 // Config, later wins: appsettings.json, user-secrets (shared with Recur.Web), environment
 // (RecurStore, Storage__TableEndpoint, Recur__TimeZone), --Key=value.
@@ -17,7 +16,7 @@ var config = new ConfigurationBuilder()
     .AddJsonFile("appsettings.json", optional: true)
     .AddUserSecrets(Assembly.GetExecutingAssembly(), optional: true)
     .AddEnvironmentVariables()
-    .AddCommandLine(args.SkipWhile(a => !a.StartsWith('-')).Where(a => a != "--keep").ToArray(), new Dictionary<string, string> { ["--phone"] = "Phone", ["--board"] = "Board" })
+    .AddCommandLine(args.SkipWhile(a => !a.StartsWith('-')).ToArray(), new Dictionary<string, string> { ["--phone"] = "Phone", ["--board"] = "Board" })
     .Build();
 
 var store = new RecurStore(StorageFactory.Tables(config["Storage:TableEndpoint"], config["RecurStore"]));
@@ -41,10 +40,8 @@ switch (command)
     }
     case "migrate":
     {
-        var keep = args.Contains("--keep");
-        var moved = await store.MigrateSettingsAsync(keep);
-        Console.WriteLine(keep ? $"Copied {moved} settings rows to {RecurStore.SettingsTable}; old rows kept."
-                               : $"Moved {moved} settings rows to {RecurStore.SettingsTable}.");
+        var (tasks, dates, archived) = await store.MigrateKeysAsync();
+        Console.WriteLine($"Moved {tasks} tasks to {RecurStore.TaskMasterTable}; re-keyed {dates} due dates and {archived} archived ones.");
         return 0;
     }
     case "seed":
@@ -96,6 +93,6 @@ switch (command)
         return 0;
     }
     default:
-        Console.Error.WriteLine("Usage: Recur.Jobs build | archive | migrate [--keep] | seed --phone <mobile> [--board <name>]");
+        Console.Error.WriteLine("Usage: Recur.Jobs build | archive | migrate | seed --phone <mobile> [--board <name>]");
         return 2;
 }

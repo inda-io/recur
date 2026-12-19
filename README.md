@@ -79,7 +79,7 @@ to start without `Inda:ClientId`.
 |-----------|----------------------|-------------------------------------------------------------|
 | `build`   | 1st of every month   | Schedules recurring tasks to the end of the month 18 months out |
 | `archive` | Early January        | Moves past years' due dates to `RecurTasksArchive`          |
-| `migrate` | Once, if upgrading   | Moves boards, members and task rules from `RecurTasks` to `RecurSettings` |
+| `migrate` | Once, if upgrading   | Moves tasks to `RecurTaskMaster` and drops old row-key prefixes |
 
 ## Deploy
 

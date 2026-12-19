@@ -6,8 +6,9 @@ namespace Recur.Core;
 /// <summary>
 /// Azure Table Storage access. See DATA_MODEL.md.
 /// <list type="bullet">
-/// <item>RecurSettings: PartitionKey = board id; RowKey = "board", "def|{taskId}" (task rules), "mem|{phone}".</item>
-/// <item>RecurTasks: PartitionKey = board id; RowKey = "occ|{yyyy-MM-dd}|{taskId}" (due dates only).</item>
+/// <item>RecurSettings: PartitionKey = board id; RowKey = "board" or "mem|{phone}".</item>
+/// <item>RecurTaskMaster: PartitionKey = board id; RowKey = task id (the task and its repeat rule).</item>
+/// <item>RecurTasks: PartitionKey = board id; RowKey = "{yyyy-MM-dd}|{taskId}" (due dates).</item>
 /// <item>RecurTasksArchive: PartitionKey = "{board id}|{year}"; RowKey as in RecurTasks.</item>
 /// <item>RecurUsers: PartitionKey = phone; RowKey = "profile" or "board|{board id}" (the boards this phone can open, with its role).</item>
 /// </list>
@@ -15,30 +16,31 @@ namespace Recur.Core;
 public sealed class RecurStore(TableServiceClient service)
 {
     public const string SettingsTable = "RecurSettings";
+    public const string TaskMasterTable = "RecurTaskMaster";
     public const string TasksTable = "RecurTasks";
     public const string ArchiveTable = "RecurTasksArchive";
     public const string UsersTable = "RecurUsers";
 
     private readonly TableClient _settings = service.GetTableClient(SettingsTable);
+    private readonly TableClient _master = service.GetTableClient(TaskMasterTable);
     private readonly TableClient _tasks = service.GetTableClient(TasksTable);
     private readonly TableClient _archive = service.GetTableClient(ArchiveTable);
     private readonly TableClient _users = service.GetTableClient(UsersTable);
 
     private const string BoardRow = "board";
-    private const string DefPrefix = "def|";
-    private const string OccPrefix = "occ|";
     private const string MemPrefix = "mem|";
     private const string ProfileRow = "profile";
     private const string UserBoardPrefix = "board|";
 
-    private static string OccKey(DateOnly date, string taskId) => $"{OccPrefix}{date:yyyy-MM-dd}|{taskId}";
-    private static string OccFrom(DateOnly date) => $"{OccPrefix}{date:yyyy-MM-dd}";
+    private static string OccKey(DateOnly date, string taskId) => $"{date:yyyy-MM-dd}|{taskId}";
+    private static string OccFrom(DateOnly date) => $"{date:yyyy-MM-dd}";
     /// <summary>Exclusive upper bound for every key that starts with <paramref name="prefix"/>.</summary>
     private static string PrefixEnd(string prefix) => prefix[..^1] + (char)(prefix[^1] + 1);
 
     public async Task EnsureTablesAsync(CancellationToken ct = default)
     {
         await _settings.CreateIfNotExistsAsync(ct);
+        await _master.CreateIfNotExistsAsync(ct);
         await _tasks.CreateIfNotExistsAsync(ct);
         await _archive.CreateIfNotExistsAsync(ct);
         await _users.CreateIfNotExistsAsync(ct);
@@ -123,6 +125,7 @@ public sealed class RecurStore(TableServiceClient service)
     public async Task DeleteBoardAsync(string boardId, CancellationToken ct = default)
     {
         var settings = await KeysAsync(_settings, boardId, ct);
+        var defs = await KeysAsync(_master, boardId, ct);
         var live = await KeysAsync(_tasks, boardId, ct);
         foreach (var m in settings.Where(e => e.RowKey.StartsWith(MemPrefix)))
             await _users.DeleteEntityAsync(m.RowKey[MemPrefix.Length..], UserBoardPrefix + boardId, ETag.All, ct);
@@ -134,6 +137,7 @@ public sealed class RecurStore(TableServiceClient service)
             archived.Add(e);
         await SubmitAsync(_archive, archived.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
         await SubmitAsync(_tasks, live.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
+        await SubmitAsync(_master, defs.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
         await SubmitAsync(_settings, settings.Select(e => new TableTransactionAction(TableTransactionActionType.Delete, e, ETag.All)), ct);
     }
 
@@ -196,18 +200,18 @@ public sealed class RecurStore(TableServiceClient service)
     public async Task<List<TaskDef>> GetTasksAsync(string boardId, CancellationToken ct = default)
     {
         var list = new List<TaskDef>();
-        await foreach (var e in QueryPrefix(_settings, boardId, DefPrefix, ct)) list.Add(ToDef(e));
+        await foreach (var e in _master.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {boardId}"), cancellationToken: ct)) list.Add(ToDef(e));
         return list.OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public async Task<TaskDef?> GetTaskAsync(string boardId, string id, CancellationToken ct = default)
     {
-        var e = await _settings.GetEntityIfExistsAsync<TableEntity>(boardId, DefPrefix + id, cancellationToken: ct);
+        var e = await _master.GetEntityIfExistsAsync<TableEntity>(boardId, id, cancellationToken: ct);
         return e.HasValue ? ToDef(e.Value!) : null;
     }
 
     public Task SaveTaskAsync(string boardId, TaskDef t, CancellationToken ct = default) =>
-        _settings.UpsertEntityAsync(new TableEntity(boardId, DefPrefix + t.Id)
+        _master.UpsertEntityAsync(new TableEntity(boardId, t.Id)
         {
             ["Title"] = t.Title,
             ["Category"] = t.Category,
@@ -223,11 +227,11 @@ public sealed class RecurStore(TableServiceClient service)
         }, TableUpdateMode.Replace, ct);
 
     public Task DeleteTaskAsync(string boardId, string id, CancellationToken ct = default) =>
-        _settings.DeleteEntityAsync(boardId, DefPrefix + id, ETag.All, ct);
+        _master.DeleteEntityAsync(boardId, id, ETag.All, ct);
 
     private static TaskDef ToDef(TableEntity e) => new()
     {
-        Id = e.RowKey[DefPrefix.Length..],
+        Id = e.RowKey,
         Title = e.GetString("Title") ?? "",
         Category = e.GetString("Category") ?? Categories.Compliance,
         Frequency = e.GetString("Frequency") ?? Frequencies.Monthly,
@@ -282,10 +286,10 @@ public sealed class RecurStore(TableServiceClient service)
     /// <summary>A task's due dates in the live table, from <paramref name="from"/> on (or all when null).</summary>
     public async Task<List<Occurrence>> GetTaskOccurrencesAsync(string boardId, string taskId, DateOnly? from, CancellationToken ct = default)
     {
-        var lo = from is { } f ? OccFrom(f) : OccPrefix;
+        var lo = from is { } f ? OccFrom(f) : "";
         var list = new List<Occurrence>();
         await foreach (var e in _tasks.QueryAsync<TableEntity>(
-            TableClient.CreateQueryFilter($"PartitionKey eq {boardId} and RowKey ge {lo} and RowKey lt {PrefixEnd(OccPrefix)} and TaskId eq {taskId}"), cancellationToken: ct))
+            TableClient.CreateQueryFilter($"PartitionKey eq {boardId} and RowKey ge {lo} and TaskId eq {taskId}"), cancellationToken: ct))
             list.Add(ToOcc(e));
         return list;
     }
@@ -314,10 +318,10 @@ public sealed class RecurStore(TableServiceClient service)
     {
         var rows = new List<TableEntity>();
         await foreach (var e in _tasks.QueryAsync<TableEntity>(
-            TableClient.CreateQueryFilter($"PartitionKey eq {boardId} and RowKey ge {OccPrefix} and RowKey lt {OccFrom(new DateOnly(beforeYear, 1, 1))}"), cancellationToken: ct))
+            TableClient.CreateQueryFilter($"PartitionKey eq {boardId} and RowKey lt {OccFrom(new DateOnly(beforeYear, 1, 1))}"), cancellationToken: ct))
             rows.Add(e);
 
-        foreach (var year in rows.GroupBy(r => r.RowKey.Substring(OccPrefix.Length, 4)))
+        foreach (var year in rows.GroupBy(r => r.RowKey[..4]))
             await SubmitAsync(_archive, year.Select(r =>
                 new TableTransactionAction(TableTransactionActionType.UpsertReplace, new TableEntity(r) { PartitionKey = $"{boardId}|{year.Key}" })), ct);
         await SubmitAsync(_tasks, rows.Select(r => new TableTransactionAction(TableTransactionActionType.Delete, r, ETag.All)), ct);
@@ -326,7 +330,7 @@ public sealed class RecurStore(TableServiceClient service)
 
     private static Occurrence ToOcc(TableEntity e) => new()
     {
-        Date = DateOnly.Parse(e.GetString("DueDate") ?? e.RowKey.Substring(OccPrefix.Length, 10)),
+        Date = DateOnly.Parse(e.GetString("DueDate") ?? e.RowKey[..10]),
         TaskId = e.GetString("TaskId") ?? "",
         Title = e.GetString("Title") ?? "",
         Category = e.GetString("Category") ?? "",
@@ -339,19 +343,23 @@ public sealed class RecurStore(TableServiceClient service)
     // ------------------------------------------------------------------ migration
 
     /// <summary>
-    /// One-off move of board, member and task-rule rows from RecurTasks (the old single-table layout) to
-    /// RecurSettings. Copies with replace, so it can run again; deletes the old rows unless <paramref name="keepOld"/>.
+    /// One-off move to the current layout: task rules ("def|{id}" in RecurSettings) go to RecurTaskMaster keyed by
+    /// task id, and due dates in RecurTasks and the archive lose their "occ|" prefix. Safe to run again.
     /// </summary>
-    public async Task<int> MigrateSettingsAsync(bool keepOld, CancellationToken ct = default)
+    public async Task<(int Tasks, int Dates, int Archived)> MigrateKeysAsync(CancellationToken ct = default)
     {
         await EnsureTablesAsync(ct);
-        var filter = $"RowKey eq '{BoardRow}' or (RowKey ge '{DefPrefix}' and RowKey lt '{PrefixEnd(DefPrefix)}') or (RowKey ge '{MemPrefix}' and RowKey lt '{PrefixEnd(MemPrefix)}')";
-        var rows = new List<TableEntity>();
-        await foreach (var e in _tasks.QueryAsync<TableEntity>(filter, cancellationToken: ct)) rows.Add(e);
-        await SubmitAsync(_settings, rows.Select(r => new TableTransactionAction(TableTransactionActionType.UpsertReplace, new TableEntity(r))), ct);
-        if (!keepOld)
-            await SubmitAsync(_tasks, rows.Select(r => new TableTransactionAction(TableTransactionActionType.Delete, r, ETag.All)), ct);
-        return rows.Count;
+        return (await MoveAsync(_settings, _master, "def|", ct), await MoveAsync(_tasks, _tasks, "occ|", ct), await MoveAsync(_archive, _archive, "occ|", ct));
+
+        static async Task<int> MoveAsync(TableClient from, TableClient to, string prefix, CancellationToken ct)
+        {
+            var rows = new List<TableEntity>();
+            await foreach (var e in from.QueryAsync<TableEntity>($"RowKey ge '{prefix}' and RowKey lt '{PrefixEnd(prefix)}'", cancellationToken: ct)) rows.Add(e);
+            await SubmitAsync(to, rows.Select(r => new TableTransactionAction(TableTransactionActionType.UpsertReplace,
+                new TableEntity(r) { RowKey = r.RowKey[prefix.Length..] })), ct);
+            await SubmitAsync(from, rows.Select(r => new TableTransactionAction(TableTransactionActionType.Delete, r, ETag.All)), ct);
+            return rows.Count;
+        }
     }
 
     // ------------------------------------------------------------------ helpers
